@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Traceability check: reglament → specs → contract.
+"""Traceability check: reglament → specs → contract → state map.
 
 Checks:
-1. every §N.M reference in the specs, the PRD and the contract points to an existing clause of
-   the reglament edition in force;
-2. every OpenSpec requirement references a reglament clause or an owner decision (D-NN);
+1. every §N.M reference in the specs, active change deltas, the PRD and the contract points to an
+   existing clause of the reglament edition in force;
+2. every OpenSpec requirement references a reglament clause or an owner decision (D-NN), and every
+   D-NN reference in specs, active change deltas and the contract exists in owner-decisions.md;
 3. every error code from ErrorCode in the contract is mapped to a reglament clause or marked as
-   technical (the table in the ErrorCode description);
-4. every error code mentioned in the specs exists in the contract, and vice versa — every
-   non-technical contract code is covered by at least one scenario.
+   technical (the metadata block inside the ErrorCode description);
+4. every error code mentioned in the specs (HTTP status or blockReason/cancelBlockReason) exists in
+   the contract, and vice versa — every non-technical contract code is covered by at least one
+   scenario;
+5. every contract ErrorCode has a row in design/state-map.md §4.
 
 Run: python3 tools/check_refs.py  (standard library only)
 """
@@ -23,10 +26,11 @@ sys.path.insert(0, str(ROOT))
 from tools.reglament import active_text, points  # noqa: E402
 
 SPECS = sorted((ROOT / "openspec" / "specs").glob("*/spec.md"))
+CHANGE_SPECS = sorted((ROOT / "openspec" / "changes").glob("*/specs/*/spec.md"))
 CONTRACT = ROOT / "api" / "openapi.yaml"
 PRD = ROOT / "docs" / "product" / "PRD.md"
 DECISIONS = ROOT / "docs" / "product" / "owner-decisions.md"
-
+DESIGN_STATE_MAP = ROOT / "design" / "state-map.md"
 
 
 def cited(text: str) -> set[str]:
@@ -52,42 +56,68 @@ def main() -> int:
     errors: list[str] = []
 
     contract = CONTRACT.read_text(encoding="utf-8")
-    for path in [*SPECS, PRD, CONTRACT]:
+    for path in [*SPECS, *CHANGE_SPECS, PRD, CONTRACT]:
         for ref in sorted(cited(path.read_text(encoding="utf-8")) - valid):
             errors.append(f"{path.relative_to(ROOT)}: §{ref} is not in {reg_id}")
+
+    for d in sorted(set(re.findall(r"\bD-\d+\b", contract)) - decisions):
+        errors.append(f"api/openapi.yaml: references a missing {d}")
 
     spec_codes: set[str] = set()
     for spec in SPECS:
         text = spec.read_text(encoding="utf-8")
         spec_codes |= set(re.findall(r"`\d{3} ([A-Z_]+)`", text))
+        spec_codes |= set(re.findall(r"`(?:blockReason|cancelBlockReason)\s*=\s*([A-Z_]+)`", text))
         for block in re.split(r"^### Requirement: ", text, flags=re.M)[1:]:
             title, body = block.split("\n", 1)
             head = body.split("#### Scenario")[0]
-            refs = re.findall(r"D-\d+", head)
+            refs = re.findall(r"\bD-\d+\b", head)
             if not cited(head) and not refs:
                 errors.append(f"{spec.relative_to(ROOT)}: requirement «{title}» has no reglament reference")
             for d in refs:
                 if d not in decisions:
                     errors.append(f"{spec.relative_to(ROOT)}: «{title}» references a missing {d}")
 
-    enum = re.search(r"ErrorCode:\n(?:.*\n)*?\s+enum:\n((?:\s+- [A-Z_]+\n)+)", contract)
+    for spec in CHANGE_SPECS:
+        for d in sorted(set(re.findall(r"\bD-\d+\b", spec.read_text(encoding="utf-8"))) - decisions):
+            errors.append(f"{spec.relative_to(ROOT)}: references a missing {d}")
+
+    ec_match = re.search(r"(?m)^    ErrorCode:\n((?:(?:      .*)?\n)+)", contract)
+    ec_block = ec_match.group(1) if ec_match else ""
+    enum = re.search(r"(?m)^      enum:\n((?:        - [A-Z_]+\n)+)", ec_block)
     codes = re.findall(r"- ([A-Z_]+)", enum.group(1)) if enum else []
-    mapping = dict(re.findall(r"-\s+([A-Z_]+):\s*(.+)", contract))
+    desc_match = re.search(r"(?m)^      description: \|\n((?:        .*\n|\n)+)", ec_block)
+    desc_block = desc_match.group(1) if desc_match else ec_block
+    mapping = dict(re.findall(r"^\s+-\s+([A-Z_]+):\s*(.+)", desc_block, re.M))
     technical = {c for c, v in mapping.items() if v.strip() == "technical"}
     for code in codes:
         if code not in mapping:
             errors.append(f"api/openapi.yaml: code {code} is not mapped to a reglament clause")
-        elif code not in technical and not cited(mapping[code]) and not re.search(r"D-\d+", mapping[code]):
-            errors.append(f"api/openapi.yaml: code {code}: «{mapping[code]}» — no § reference")
+        elif code not in technical:
+            d_refs = re.findall(r"\bD-\d+\b", mapping[code])
+            if not cited(mapping[code]) and not d_refs:
+                errors.append(f"api/openapi.yaml: code {code}: «{mapping[code]}» — no § reference")
+            for d in d_refs:
+                if d not in decisions:
+                    errors.append(f"api/openapi.yaml: code {code} references a missing {d}")
     for code in sorted(spec_codes - set(codes)):
         errors.append(f"openspec: code {code} is in a scenario but not in the contract")
     for code in sorted(set(codes) - technical - spec_codes):
         errors.append(f"api/openapi.yaml: code {code} is not covered by any OpenSpec scenario")
 
+    if DESIGN_STATE_MAP.exists():
+        sm_text = DESIGN_STATE_MAP.read_text(encoding="utf-8")
+        sm_s4 = re.search(r"(?ms)^## 4\..*?(?=^## \d+\.|\Z)", sm_text)
+        sm_codes = set(re.findall(r"`([A-Z][A-Z_]{3,})`", sm_s4.group(0) if sm_s4 else sm_text))
+        for code in sorted(set(codes) - sm_codes):
+            errors.append(f"design/state-map.md §4: contract error code {code} has no row")
+
     for e in errors:
         print("ERROR:", e)
-    print(f"{reg_id}: clauses {len(valid)}; specs {len(SPECS)}; error codes {len(codes)}; "
-          f"trace errors {len(errors)}")
+    print(
+        f"{reg_id}: clauses {len(valid)}; specs {len(SPECS)}; error codes {len(codes)}; "
+        f"trace errors {len(errors)}"
+    )
     return 1 if errors else 0
 
 

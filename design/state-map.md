@@ -18,8 +18,12 @@ MSK time; the API uses UTC. `{…}` — a value substituted from the data.
 - `taken = true`, `mine = false` — `taken`, “Taken”, no action (`disabled`).
 - `mine = true` — `mine`, caption “Yours: {Assignment.title}” (the assignment comes from
   `GET /api/bookings/my` by `slotId`); no action, a link to the booking card.
-- `taken = false`, `bookable = false` — `closed`, “Booking closed”; no action, the legend says “Less
-  than 2 hours to the start” (§3.4).
+- `taken = false`, `bookable = false`, `blockReason = TOO_LATE` (`< 2 h` before start, §3.4) — `closed`,
+  “Booking closed”; no action, the legend says “Less than 2 hours to the start” (§3.4).
+  **Known gap:** `frontend/src/view.ts` (`slotView`) currently maps *every* `!slot.bookable` to
+  `closed` / “Booking closed” without checking `blockReason`; separate rows for `NO_SHOW_LIMIT` (§3.5),
+  `FORBIDDEN`, started slots (D-21), and temporary window booking closure are pending owner decisions
+  (`docs/product/PRD.md` §7, items 6–15).
 - after `409 SLOT_TAKEN` on this slot — `lost` (taken and a red outline), “Just taken”;
   re-read the window and drop the selection.
 
@@ -137,3 +141,18 @@ bookings.”; the day schedule — “Could not load the day schedule.”.
 
 Empty states: for a student — “No windows this week. A teacher publishes windows in advance — check
 back later”; in the day schedule — “No windows on this day”.
+
+## 7. Pending gaps for upcoming scenarios (not yet in contract)
+
+Tracked against `docs/product/PRD.md` §7 (items 6–15) and open proposals in `openspec/changes/`:
+
+1. **Temporary window booking closure (`WindowHeader` + `SlotChip`).** No state row or copy exists yet
+   that distinguishes a temporarily closed window (with its reason) from a cancelled window
+   (`WINDOW_CANCELLED`), a taken slot (`SLOT_TAKEN`), the 2-hour cutoff (`TOO_LATE`), `NO_SHOW_LIMIT`,
+   or `FORBIDDEN`. Do not reuse `closed` / “Booking closed” (`< 2 h`) or `cancelled`.
+2. **Host schedule metadata (`DayEntry`) and controls.** `DayEntry` exposes no window status or reason,
+   and `TeacherDay` currently has no UI to create, cancel, close, or reopen windows.
+3. **Window stats (`free N of M`).** Global blockers (no-show limit, temporarily closed window) need a
+   label distinct from a fully booked window.
+4. **Cancelled entries and window cancel reason.** Tracked in open proposals
+   `openspec/changes/day-schedule-shows-cancelled/` and `openspec/changes/keep-window-cancel-reason/`.

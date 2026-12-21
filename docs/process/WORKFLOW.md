@@ -25,8 +25,11 @@ on its own.
    and a spec delta. Machine: `openspec validate --strict`, `check_refs`. The reviewer approves it
    in the PR.
 3. **Design.** `design/screens/<screen>.html`, `design/state-map.md` («API field → component variant
-   → text») and `design/DESIGN.md` — the developer with a design agent. Machine: `design` with
-   `python3 design/check_contrast.py`; mockups and the audit — `npm run shoot` by hand. The reviewer
+   → text») and `design/DESIGN.md` — the developer with a design agent. Check active
+   `openspec/changes/` for overlapping proposals and ensure `state-map.md` separates all contract
+   error codes and `blockReason` values (re-check after step 4 if the contract introduces new ones).
+   Machine: `design` with `python3 design/check_contrast.py`, `python3 design/check_tokens.py` and
+   `python3 tools/check_refs.py`; mockups and the audit — `npm run shoot` by hand. The reviewer
    approves it.
 4. **Contract.** `api/openapi.yaml` and the bumped `info.version` — the developer with an agent.
    Machine: `redocly lint`, `pr_checks` (the contract only together with an OpenSpec change),
@@ -71,16 +74,19 @@ on its own.
 
 ## What blocks a merge
 
-Deterministic checks only: `design` (token contrast), `backend`, `frontend`, `docs-drift` (the
-deterministic part), the `checks` job in `ai-review`. The AI comment does not block: if it is right,
-the reviewer asks for a fix; if it is wrong, the reviewer says so in the thread.
+Deterministic checks only: `design` (token contrast, token mirror and `check_refs.py`), `backend`,
+`frontend`, `docs-drift` (the deterministic part), the `checks` job in `ai-review`. The AI comment
+does not block: if it is right, the reviewer asks for a fix; if it is wrong, the reviewer says so in
+the thread. Note: `oasdiff breaking` in `ai-review` currently reports a warning only and does not
+block merge.
 
 ## A developer's personal workflow
 
 1. Take an issue labelled `ready-for-review` and read the acceptance criteria.
 2. Ask the agent to draft `openspec/changes/<id>/` from the issue and the regulations; read
-   `proposal.md` yourself — it is cheaper than reading code. If the task changes a booking or
-   cancellation rule, the agent reads the skill `.skills/rule-change/SKILL.md`.
+   `proposal.md` yourself — it is cheaper than reading code. Confirm `docs/product/PRD.md` §7 has
+   no unanswered owner questions for the task before coding. If the task changes a window lifecycle,
+   booking, cancellation or attendance rule, the agent reads the skill `.skills/rule-change/SKILL.md`.
 3. Give the agent the task «tests from the scenarios first, show me the red run», then the
    implementation.
 4. Before the PR — the commands from `AGENTS.md`; if the agent made the same mistake twice, add a

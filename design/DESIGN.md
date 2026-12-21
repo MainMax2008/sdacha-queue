@@ -43,7 +43,8 @@ label — so colour is not the only signal (WCAG 1.4.1):
 - **Taken** — `--surface-warm` with diagonal hatching, a soft outline, the label “Taken”.
 - **Yours** — `--accent-tint`, a 2 px ink outline, a check icon and the label “Yours: HW-3”.
 - **Booking closed (< 2 h)** — background fill, a dashed outline, a lock icon and the label “Booking
-  closed”.
+  closed” (this variant covers only the §3.4 lead-time cutoff, not temporary window closure or other
+  `blockReason` values — see [state-map.md](state-map.md) §1 and §7).
 
 Why `--warn` rather than `--danger` for refusals by a rule: "someone just took the slot", "you are
 already booked", "too late" are normal operation, not a failure. Red marks only a no-show, the
@@ -76,10 +77,11 @@ no-show restriction and a technical error.
 
 All variants are in [`kit.html`](kit.html). Names match the future React components.
 
-- `SlotChip` — free, selected, taken, mine, closed, lost; data: `Slot.taken`, `Slot.mine`, server
-  time.
+- `SlotChip` — free, selected, taken, mine, closed, lost; data: `Slot.taken`, `Slot.mine`,
+  `Slot.bookable`, `Slot.blockReason`, `X-Server-Time`.
 - `SlotGrid` — a `fieldset` with a radio group and a legend; data: `Window.slots[]`.
-- `WindowHeader` — open, cancelled; data: `Window.startsAt/endsAt/hostId/status`.
+- `WindowHeader` — open, cancelled (temporary booking-closed variant pending — see
+  [state-map.md](state-map.md) §7); data: `Window.startsAt/endsAt/hostId/status`.
 - `BookingCard` — active (can cancel), active with confirmation, active (too late), cancelled, past
   with attendance; data: `Booking.*`.
 - `AttendanceRow` — awaiting start, running (mark), marked (read-only), cancelled, free; data:
@@ -146,9 +148,10 @@ data, edge case. For the MVP:
 When an agent generates a screen or a React component by this system:
 
 1. Include `tokens.css` as it is; introduce no new colour values, use `var(--*)`.
-2. Choose the component variant by the API fields from [state-map.md](state-map.md); if an API state
-   has no row in the map — stop and ask the designer.
+2. Choose the component variant by the API fields from [state-map.md](state-map.md) and distinguish
+   `Slot.blockReason` / `Booking.cancelBlockReason` values instead of collapsing them into `closed`;
+   if an API state has no row in the map — stop and ask the designer.
 3. Do not compute the right to book or cancel yourself from the browser clock: show what the server
-   returned (`Slot.bookable`, `Booking.cancellable` — see state-map.md, "What the contract is
-   missing").
-4. Before submitting, run `check_contrast.py` and `shoot.mjs`.
+   returned (`Slot.bookable`, `Slot.blockReason`, `Booking.cancellable`, `Booking.cancelBlockReason`
+   — see [state-map.md](state-map.md) §1–§2).
+4. Before submitting, run `check_contrast.py`, `check_tokens.py` and `shoot.mjs`.
