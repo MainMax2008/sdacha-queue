@@ -5,9 +5,9 @@ name: design
 on:
   push:
     branches: [main]
-    paths: ["design/**", ".github/workflows/design.yml"]
+    paths: ["design/**", "api/openapi.yaml", "openspec/**", "docs/product/owner-decisions.md", "tools/check_refs.py", "tools/reglament.py", ".github/workflows/design.yml"]
   pull_request:
-    paths: ["design/**", ".github/workflows/design.yml"]
+    paths: ["design/**", "api/openapi.yaml", "openspec/**", "docs/product/owner-decisions.md", "tools/check_refs.py", "tools/reglament.py", ".github/workflows/design.yml"]
   workflow_dispatch:
 
 permissions:
@@ -24,3 +24,6 @@ jobs:
 
       - name: Token mirror (tokens.css → tokens.json)
         run: python3 design/check_tokens.py
+
+      - name: Trace reglament → specs → contract → state-map
+        run: python3 tools/check_refs.py

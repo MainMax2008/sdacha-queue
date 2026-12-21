@@ -2,9 +2,10 @@
 """MCP server of the Sdacha Queue project: one address for questions.
 
 Resources — documents with an id and a version: the reglament in force, OpenSpec specs,
-the OpenAPI contract, AGENTS.md and the project skill.
+the OpenAPI contract, owner decisions, PRD, design docs, open proposals index, AGENTS.md
+and the project skill.
 Tools — actions: a reglament search (the same BM25 as support uses), the reglament clauses
-quoted in an issue text, and the check_refs trace.
+and owner decisions quoted in an issue text, and the check_refs trace.
 
 The server computes nothing of its own: it exposes what the repository already has.
 Standard library only; works offline, without keys.
@@ -30,7 +31,12 @@ from tools.reglament import active_path  # noqa: E402
 
 PROTOCOL_VERSION = "2025-06-18"
 SPECS_DIR = ROOT / "openspec" / "specs"
+CHANGES_DIR = ROOT / "openspec" / "changes"
 CONTRACT = ROOT / "api" / "openapi.yaml"
+DECISIONS = ROOT / "docs" / "product" / "owner-decisions.md"
+PRD = ROOT / "docs" / "product" / "PRD.md"
+STATE_MAP = ROOT / "design" / "state-map.md"
+DESIGN_DOC = ROOT / "design" / "DESIGN.md"
 AGENTS = ROOT / "AGENTS.md"
 SKILL = ROOT / ".skills" / "rule-change" / "SKILL.md"
 
@@ -70,6 +76,41 @@ def resources() -> list[dict]:
         "description": "api/openapi.yaml — the single source of the request and response shape",
         "mimeType": "application/yaml",
     })
+    for uri, path, name, desc in (
+        (
+            "product://owner-decisions",
+            DECISIONS,
+            "Owner decisions (D-NN)",
+            "Accepted owner decisions explaining the rules",
+        ),
+        (
+            "product://prd",
+            PRD,
+            "Product Requirements (PRD)",
+            "Goals, FRs, out-of-MVP boundaries (§6) and open questions (§7)",
+        ),
+        (
+            "design://state-map",
+            STATE_MAP,
+            "Design state map",
+            "API fields and ErrorCode values → component variants and text",
+        ),
+        (
+            "design://DESIGN.md",
+            DESIGN_DOC,
+            "Design system (DESIGN.md)",
+            "Visual rules, accessibility and agent prompt",
+        ),
+    ):
+        if path.exists():
+            out.append({"uri": uri, "name": name, "description": desc, "mimeType": "text/markdown"})
+    if CHANGES_DIR.exists():
+        out.append({
+            "uri": "changes://index",
+            "name": "Open OpenSpec proposals",
+            "description": "Active unarchived proposals under openspec/changes/ (excluding archive/)",
+            "mimeType": "text/markdown",
+        })
     if AGENTS.exists():
         out.append({
             "uri": "agents://AGENTS.md",
@@ -81,7 +122,7 @@ def resources() -> list[dict]:
         out.append({
             "uri": "skill://rule-change",
             "name": "Project skill rule-change",
-            "description": "How to change a booking or cancellation rule: input, what to change, checks",
+            "description": "How to change a window lifecycle, booking or cancellation rule",
             "mimeType": "text/markdown",
         })
     return out
@@ -101,6 +142,24 @@ def read_resource(uri: str) -> tuple[str, str]:
         return p.read_text(encoding="utf-8"), "text/markdown"
     if uri == "contract://openapi":
         return CONTRACT.read_text(encoding="utf-8"), "application/yaml"
+    static = {
+        "product://owner-decisions": DECISIONS,
+        "product://prd": PRD,
+        "design://state-map": STATE_MAP,
+        "design://DESIGN.md": DESIGN_DOC,
+    }
+    if uri in static and static[uri].exists():
+        return static[uri].read_text(encoding="utf-8"), "text/markdown"
+    if uri == "changes://index" and CHANGES_DIR.exists():
+        lines = []
+        for p in sorted(CHANGES_DIR.iterdir()):
+            if not p.is_dir() or p.name == "archive":
+                continue
+            prop = p / "proposal.md"
+            prop_lines = prop.read_text(encoding="utf-8").splitlines() if prop.exists() else []
+            title = prop_lines[0] if prop_lines else p.name
+            lines.append(f"- `{p.name}` — {title.lstrip('# ').strip()}")
+        return "\n".join(lines) or "(no open proposals)", "text/markdown"
     if uri == "agents://AGENTS.md" and AGENTS.exists():
         return AGENTS.read_text(encoding="utf-8"), "text/markdown"
     if uri == "skill://rule-change" and SKILL.exists():
@@ -124,8 +183,8 @@ TOOLS = [
     },
     {
         "name": "task_context",
-        "description": "The reglament clauses an issue text references: quoted ones only, "
-                       "not the whole reglament.",
+        "description": "The reglament clauses (§N.M, including ranges) and owner decisions (D-NN) "
+                       "an issue text references: quoted ones only, not the whole documents.",
         "inputSchema": {
             "type": "object",
             "properties": {"issue_text": {"type": "string", "description": "The whole issue text"}},
@@ -134,7 +193,7 @@ TOOLS = [
     },
     {
         "name": "check_refs",
-        "description": "Trace reglament → specs → contract: runs tools/check_refs.py.",
+        "description": "Trace reglament → specs → contract → state map: runs tools/check_refs.py.",
         "inputSchema": {"type": "object", "properties": {}},
     },
 ]
@@ -158,9 +217,17 @@ def call_tool(name: str, args: dict) -> str:
 
         text = str(args.get("issue_text", ""))
         points = ai_context.cited_points(text)
-        if not points:
-            return "The text has no §N.M or D-NN references: name a reglament clause."
-        return ai_context.reg_excerpt(points)
+        decisions = ai_context.cited_decisions(text)
+        if not points and not decisions:
+            return "The text has no §N.M or D-NN references: name a reglament clause or an owner decision."
+        chunks = []
+        if points:
+            chunks.append(ai_context.reg_excerpt(points))
+        if decisions:
+            exc = ai_context.decisions_excerpt(decisions)
+            if exc:
+                chunks.append(exc)
+        return "\n".join(chunks) if chunks else "No matching clauses or owner decisions found."
 
     if name == "check_refs":
         proc = subprocess.run([sys.executable, str(ROOT / "tools" / "check_refs.py")],

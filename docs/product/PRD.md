@@ -130,3 +130,35 @@ authorisation (D-12), multiple courses, delayed opening of booking.
    D-21: the threshold does not apply, but nobody books a slot that has started (`TOO_LATE`).
 5. ~~Does an active booking whose slot has already started block a new booking for the assignment?~~
    Closed by decision D-19: it does not.
+6. **Temporary booking closure — existing bookings (§2.4, §4.1, §4.3, §5.1).** When a teacher
+   temporarily closes booking for a window (without cancelling it), do existing active bookings stay
+   active and remain cancellable/markable, or are they blocked? (Booking transfer is out of scope.)
+7. **Temporary booking closure — roles (§2.1, §2.5, D-11).** Can any teacher close and reopen booking
+   for any window (like cancellation under D-11), or only the teacher who hosts it? Can an assistant
+   host close or reopen their own window?
+8. **Temporary booking closure — reason and repeat operations (§2.5, §4.3).** Is a non-empty reason
+   mandatory (min/max length; `CancelRequest.reason` currently has no `required` or `minLength`),
+   shown verbatim to students, and preserved or cleared on reopen? Are repeated close/reopen calls
+   idempotent or `409`? What happens to the closure reason if the window is later cancelled?
+9. **Temporary booking closure — time limits (D-21).** Can booking be closed or reopened for a
+   window that has already started or ended?
+10. **Temporary booking closure — teacher booking (§3.5).** Does temporary closure block a teacher
+    from booking a student via `studentId`, or only student self-booking?
+11. **Temporary booking closure — refusal precedence (`booking_block` / `Slot.blockReason`).**
+    Currently `NO_SHOW_LIMIT` is checked before `WINDOW_CANCELLED`, and `ASSIGNMENT_ALREADY_BOOKED`
+    is checked after `booking_block`. What precedence should temporary closure have against
+    `FORBIDDEN`, `NO_SHOW_LIMIT`, `WINDOW_CANCELLED`, `SLOT_TAKEN`, `TOO_LATE` and a student's own
+    existing booking (`mine = true`)?
+12. **Temporary booking closure — status model.** Should temporary closure be a new `Window.status`
+    value (breaking-change risk; `day_schedule` currently filters `w.status = 'open'`) or separate
+    fields on `Window` while keeping `status = open`?
+13. **Temporary booking closure — host schedule and UI entry point (§6.2–6.3).** `DayEntry` has no
+    window status or closure reason, and `TeacherDay` currently has no window management controls
+    (create/cancel/close/reopen). Where does the teacher trigger close/reopen, and should `DayEntry`
+    expose closure state?
+14. **Temporary booking closure — UI label language.** The task specifies the Russian label
+    «Запись закрыта», while the repository UI is in English (`AGENTS.md`). Which English label
+    distinguishes it from the existing «Booking closed» (`< 2 h`, §3.4), or should Russian be used?
+15. **Pending OpenSpec proposals.** Should `openspec/changes/keep-window-cancel-reason/` (storing
+    and returning a window reason) and `openspec/changes/day-schedule-shows-cancelled/` be decided
+    together with temporary closure so window reasons use one consistent contract shape?

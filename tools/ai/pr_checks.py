@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Deterministic PR checks — before any AI step, with no model.
 
-1. api/openapi.yaml changed → the same PR must have openspec/changes/<id>/
-   (or the archive openspec/changes/archive/…). The order «spec → contract → code», AGENTS.md.
+1. api/openapi.yaml changed → the same PR must have a spec delta under
+   openspec/changes/<id>/specs/ (or openspec/changes/archive/<id>/specs/).
+   The order «spec → contract → code», AGENTS.md.
 2. The contract version (info.version) is bumped if the contract changed.
 3. Generated code is not edited without a contract change.
-4. An oasdiff report on breaking changes (a ready file is passed via --breaking).
+4. Warnings if contract/specs change without design/state-map.md or if docs/reglament/ changes.
+5. An oasdiff report on breaking changes (a ready file is passed via --breaking).
 
 Writes a Markdown report to --out and returns 1 if there are errors (warnings do not fail).
 """
@@ -40,13 +42,15 @@ def main() -> int:
 
     files = git("diff", "--name-only", f"{a.base}...{a.head}").split()
     contract = "api/openapi.yaml" in files
-    spec_change = any(f.startswith("openspec/changes/") for f in files)
+    spec_change = any(f.startswith("openspec/changes/") and "/specs/" in f for f in files)
     generated = [f for f in files if f.startswith(GENERATED)]
     errors, warnings, ok = [], [], []
 
     if contract and not spec_change:
-        errors.append("`api/openapi.yaml` changed, but the PR has no `openspec/changes/<id>/`. "
-                      "The AGENTS.md order: a spec change first, then the contract.")
+        errors.append(
+            "`api/openapi.yaml` changed, but the PR has no spec delta under "
+            "`openspec/changes/<id>/specs/`. The AGENTS.md order: a spec change first, then the contract."
+        )
     elif contract:
         ok.append("The contract changed together with an OpenSpec change.")
     if contract:
@@ -56,22 +60,40 @@ def main() -> int:
         else:
             ok.append(f"Contract version: `{old}` → `{new}`.")
     if generated and not contract:
-        errors.append("Generated code changed without a contract change: " + ", ".join(f"`{g}`" for g in generated)
-                      + ". Generated files are never edited by hand (AGENTS.md).")
+        errors.append(
+            "Generated code changed without a contract change: "
+            + ", ".join(f"`{g}`" for g in generated)
+            + ". Generated files are never edited by hand (AGENTS.md)."
+        )
+    if (contract or any(f.startswith("openspec/specs/") for f in files)) and "design/state-map.md" not in files:
+        warnings.append(
+            "Contract or specs changed without updating `design/state-map.md` — "
+            "confirm UI states and `blockReason` variants still match."
+        )
+    if any(f.startswith("docs/reglament/") for f in files):
+        warnings.append(
+            "`docs/reglament/` changed — confirm the PR carries owner-approved clause text (AGENTS.md)."
+        )
 
     breaking = ""
     if a.breaking and Path(a.breaking).exists():
         breaking = Path(a.breaking).read_text(encoding="utf-8").strip()
     if contract:
         if breaking and "error" in breaking.lower():
-            warnings.append("oasdiff found breaking contract changes — the PR description needs "
-                            "an «API changes» section and the clients need regenerating.")
+            warnings.append(
+                "oasdiff found breaking contract changes — the PR description needs "
+                "an «API changes» section and the clients need regenerating."
+            )
         elif breaking or a.breaking:
             ok.append("oasdiff: no breaking changes.")
 
-    lines = ["### Deterministic PR checks", "",
-             f"Files changed: {len(files)}; contract: {'yes' if contract else 'no'}; "
-             f"OpenSpec change: {'yes' if spec_change else 'no'}.", ""]
+    lines = [
+        "### Deterministic PR checks",
+        "",
+        f"Files changed: {len(files)}; contract: {'yes' if contract else 'no'}; "
+        f"OpenSpec change: {'yes' if spec_change else 'no'}.",
+        "",
+    ]
     lines += [f"- ❌ {e}" for e in errors] + [f"- ⚠️ {w}" for w in warnings] + [f"- ✅ {o}" for o in ok]
     if not (errors or warnings or ok):
         lines.append("- ✅ The contract and generated code are untouched.")

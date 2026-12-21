@@ -3,9 +3,9 @@ name: frontend
 on:
   push:
     branches: [main]
-    paths: ["frontend/**", "design/tokens.css", "design/components.css", "api/**", "backend/**", ".github/workflows/frontend.yml"]
+    paths: ["frontend/**", "design/tokens.css", "design/components.css", "design/state-map.md", "openspec/**", "api/**", "backend/**", ".github/workflows/frontend.yml"]
   pull_request:
-    paths: ["frontend/**", "design/tokens.css", "design/components.css", "api/**", "backend/**", ".github/workflows/frontend.yml"]
+    paths: ["frontend/**", "design/tokens.css", "design/components.css", "design/state-map.md", "openspec/**", "api/**", "backend/**", ".github/workflows/frontend.yml"]
   workflow_dispatch:
 
 permissions:

@@ -16,7 +16,11 @@ Setup:
 Before you say it is done, run all of these — they must pass with no errors:
 
 ```sh
-python3 tools/check_refs.py                                  # reglament → specs → contract
+python3 tools/check_refs.py                                  # reglament → specs → contract → state-map
+python3 design/check_contrast.py                             # WCAG token contrast
+python3 design/check_tokens.py                               # tokens.css ↔ tokens.json mirror
+python3 tools/ai/docs_check.py --out /tmp/docs_check.md      # docs vs contract and reglament
+python3 tools/mcp/selftest.py                                # MCP server smoke check
 npx -y @fission-ai/openspec@2.2.0 validate --all --strict    # spec structure
 npx -y @redocly/cli@2.85.0 lint api/openapi.yaml             # API contract
 (cd backend && uv run pytest -q && uv run ruff check . && uv run ruff format --check .)
@@ -46,19 +50,34 @@ Run the app:
    `docs/product/owner-decisions.md`.
 3. API shape — `api/openapi.yaml`, the single source for both backend and frontend. Error codes are
    the `ErrorCode` schema.
+4. Decisions and open questions — `docs/product/owner-decisions.md` (`D-NN`) explains accepted owner
+   decisions; `docs/product/PRD.md` §6–§7 tracks out-of-MVP boundaries and unresolved questions.
+   Before drafting a change, inspect active proposals under `openspec/changes/` (excluding
+   `archive/`).
+5. Visual states and copy — `design/state-map.md` maps API fields and `ErrorCode` values to
+   component variants and user-facing text; `design/DESIGN.md` defines the system rules.
 
-Changing behaviour: spec change first, then the contract, then the code. If sources disagree, do not
-pick one yourself — stop and describe the discrepancy in the issue or PR.
+Changing behaviour: spec change first (`openspec/changes/<id>/specs/`), then design/state map and
+the contract, then the code. If sources disagree, do not pick one yourself — stop and describe the
+discrepancy in the issue or PR.
 
 ## Rules
 
 - Do not change API response shapes without updating `api/openapi.yaml` in the same PR.
 - Do not hand-edit generated files (`backend/app/generated/`, `frontend/src/api/schema.d.ts`) —
   regenerate them.
-- A task that changes a booking, cancellation or attendance rule: read `.skills/rule-change/SKILL.md`
-  first.
+- A task that changes a window lifecycle, booking, cancellation or attendance rule (including
+  temporarily closing or reopening booking): read `.skills/rule-change/SKILL.md` first.
 - Only the server owns time: UTC, no rounding. The UI does not compute bookability or cancellability
-  — it reads `Slot.bookable` and `Booking.cancellable` from the response.
+  — it reads `Slot.bookable`, `Slot.blockReason`, `Booking.cancellable` and
+  `Booking.cancelBlockReason` from the response.
+- Do not collapse distinct `Slot.blockReason` values into one visual label; update
+  `design/state-map.md` whenever a slot, window or booking state or error code changes.
+- If a requirement or UI wording (including non-English task text) has no basis in
+  `docs/reglament/` or `docs/product/owner-decisions.md`, stop and record it in
+  `docs/product/PRD.md` §7 or the issue — do not invent `§N.M`, `D-NN` or error codes.
+- `backend/app/db.py` has no migrations: any schema change must explicitly specify migration or demo
+  DB reset steps.
 - Everything in the repository is in English: code, identifiers, docs, UI copy, `message`
   strings, reglament, specs, product docs. Example data is English too (names, assignments).
 - Do not add out-of-MVP features (waitlist, notifications, grades, auth) — see `docs/product/PRD.md`
